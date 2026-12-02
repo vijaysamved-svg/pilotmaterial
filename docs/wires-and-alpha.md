@@ -6,7 +6,6 @@ every action is an engine command, so the CLI, the control channel and MCP can d
 mouse.
 
 <p align="center">
-  <img src="images/pilotmaterial-alpha-transparency.png" alt="The wood planks material with a Grid Lines opacity output on a sphere in the 3D view: the gaps are see-through and the back of the sphere shows through them; in the graph, a reroute dot bends the wire from Grid Lines to the opacity output" width="100%">
   <br><sub>A cut-out material in the 3D view, and a reroute dot pulled out of a wire</sub>
 </p>
 
@@ -93,7 +92,6 @@ The setting affects both the interactive view and headless renders, appears as `
 in `session.inspect`, and returns to DirectX when the scene is reset.
 
 <p align="center">
-  <img src="images/pilotmaterial-alpha-channel.png" alt="The same sphere in the alpha channel view: the opaque grid lines are white and the clear gaps black" width="100%">
   <br><sub>The alpha channel view: white is opaque, black is clear</sub>
 </p>
 

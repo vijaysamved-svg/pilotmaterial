@@ -1,0 +1,17 @@
+[package]
+name = "pilotmaterial-eval"
+description = "PilotMaterial graph cooking: dependency order, sizes, a content-addressed output cache, sub-graphs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pilotmaterial-core = { workspace = true }
+craft-texture = { workspace = true }
+half = { workspace = true }
+pilotmaterial-nodes = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }

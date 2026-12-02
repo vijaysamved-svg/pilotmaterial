@@ -1,0 +1,29 @@
+[package]
+name = "pilotmaterial-engine"
+description = "PilotMaterial session, command registry, inspection and sample materials"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-materialx = { workspace = true }
+pilotmaterial-core = { workspace = true }
+craft-texture = { workspace = true }
+pilotmaterial-nodes = { workspace = true }
+pilotmaterial-eval = { workspace = true }
+pilotmaterial-formats = { workspace = true }
+pilotmaterial-geom = { workspace = true }
+image = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tempfile = "3"

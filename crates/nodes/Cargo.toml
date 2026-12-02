@@ -1,0 +1,21 @@
+[package]
+name = "pilotmaterial-nodes"
+description = "PilotMaterial node library: definitions and CPU implementations of every node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pilotmaterial-core = { workspace = true }
+craft-font-catalog = { workspace = true }
+craft-texture = { workspace = true }
+harfrust = { workspace = true }
+read-fonts = { workspace = true }
+unicode-bidi = { workspace = true }
+vello_common = { workspace = true }
+half = { workspace = true }
+rayon = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=PilotMaterial
+GenericName=Procedural Material Designer
+Comment=Design procedural PBR materials with node graphs
+Exec=pilotmaterial %F
+TryExec=pilotmaterial
+Icon=com.deskpilot.pilotmaterial
+Terminal=false
+StartupNotify=true
+StartupWMClass=pilotmaterial
+Categories=Graphics;3DGraphics;
+Keywords=material;procedural;node;graph;pbr;texture;noise;3d;
+MimeType=application/x-pilotmaterial;

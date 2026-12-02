@@ -1,0 +1,464 @@
+use std::sync::{Mutex, PoisonError};
+
+use crate::PilotMaterialApp;
+use crate::i18n::tr;
+
+#[cfg(any(test, target_arch = "wasm32"))]
+mod package_save;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub use package_save::PackageSave;
+
+/// What a picked file is for
+#[derive(Clone, PartialEq)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+enum Pick {
+    Package,
+    Bitmap { target: pilotmaterial_engine::GraphTarget, path: Option<String> },
+    Resource { document: u64, vector: bool, folder: String },
+    Mesh { document: u64 },
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+impl Pick {
+    fn bitmap(app: &PilotMaterialApp) -> Self {
+        Self::Bitmap { target: pilotmaterial_engine::GraphTarget::active(&app.session), path: app.session.graph().ok().map(|graph| graph.sbs_path()) }
+    }
+
+    fn mesh(app: &PilotMaterialApp) -> Self {
+        Self::Mesh { document: app.session.document_id }
+    }
+
+    fn dropped(app: &PilotMaterialApp, name: &str) -> Self {
+        let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+        if pilotmaterial_engine::formats::mesh::MESH_EXTENSIONS.contains(&extension.as_str()) {
+            Self::mesh(app)
+        } else if pilotmaterial_engine::formats::IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+            Self::bitmap(app)
+        } else {
+            Self::Package
+        }
+    }
+}
+
+/// Files picked in the browser, waiting for the next frame: (file name, bytes, purpose)
+static INBOX: Mutex<Vec<(String, Vec<u8>, Pick)>> = Mutex::new(Vec::new());
+
+/// Load files that arrived since the last frame. Call once per frame
+pub fn poll(app: &mut PilotMaterialApp) {
+    let picked = std::mem::take(&mut *INBOX.lock().unwrap_or_else(PoisonError::into_inner));
+    for (name, bytes, pick) in picked {
+        apply_pick(app, &name, bytes, pick);
+    }
+}
+
+fn apply_pick(app: &mut PilotMaterialApp, name: &str, bytes: Vec<u8>, pick: Pick) {
+    match pick {
+        Pick::Resource { document, vector, folder } => {
+            if let Err(error) = pilotmaterial_engine::file_cmds::validate_resource_extension(name, vector) {
+                app.toast(error.to_string(), true);
+            } else {
+                import_resource_bytes(app, document, name, bytes, &folder);
+            }
+        }
+        Pick::Bitmap { target, path } => {
+            // An index can belong to a different graph after deletion, so compare its qualified path too
+            if target == pilotmaterial_engine::GraphTarget::active(&app.session) && path == app.session.graph().ok().map(|graph| graph.sbs_path()) {
+                load(app, name, bytes, true);
+            } else {
+                not_applied(app);
+            }
+        }
+        Pick::Mesh { document } => {
+            if app.session.document_id == document {
+                mesh(app, name, &bytes);
+            } else {
+                not_applied(app);
+            }
+        }
+        Pick::Package => load(app, name, bytes, false),
+    }
+}
+
+fn not_applied(app: &mut PilotMaterialApp) {
+    app.toast(tr("Not applied: the active graph or package changed while the file dialog was open"), true);
+}
+
+fn import_resource_bytes(app: &mut PilotMaterialApp, document: u64, name: &str, bytes: Vec<u8>, folder: &str) {
+    // A browser picker can finish after the user activates or closes its originating package
+    if app.run("package.activate", serde_json::json!({"document": document})).is_none() {
+        return;
+    }
+
+    match pilotmaterial_engine::file_cmds::add_resource_into(&mut app.session, name, bytes, None, folder) {
+        Ok(name) => app.toast(format!("{} {name}", tr("Imported")), false),
+        Err(error) => app.toast(error.to_string(), true),
+    }
+}
+
+/// Show a mesh file's bytes in the 3D view
+fn mesh(app: &mut PilotMaterialApp, name: &str, bytes: &[u8]) {
+    match app.session.load_mesh_bytes(name, bytes) {
+        Ok(()) => app.toast(format!("{} {name}", tr("Showing")), false),
+        Err(e) => app.toast(format!("{} {name}: {e}", tr("Couldn't load")), true),
+    }
+}
+
+/// 3D view ▸ Scene ▸ Load mesh: a native dialog on the desktop, the file picker in the browser
+pub fn load_mesh(app: &mut PilotMaterialApp, ctx: &egui::Context) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = ctx;
+        let dialog = craft_dialogs::FileDialog::open().filter("Meshes", pilotmaterial_engine::formats::mesh::MESH_EXTENSIONS);
+        let then = crate::native_dialogs::Then::LoadMesh { document: app.session.document_id };
+        crate::native_dialogs::ask(app, dialog, then);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web::pick_mesh(app, ctx);
+    }
+}
+
+/// Open a package or import an image (by extension unless `bitmap` forces an image)
+pub fn load(app: &mut PilotMaterialApp, name: &str, bytes: Vec<u8>, bitmap: bool) {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if pilotmaterial_engine::formats::mesh::MESH_EXTENSIONS.contains(&ext.as_str()) {
+        mesh(app, name, &bytes);
+        return;
+    }
+    if bitmap || pilotmaterial_engine::formats::IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+        crate::graph::import_bitmap_bytes(app, name, bytes);
+        return;
+    }
+    if app.ui.windows.unsaved.is_some() {
+        return;
+    }
+    load_now(app, name, &bytes);
+}
+
+pub(crate) fn load_now(app: &mut PilotMaterialApp, name: &str, bytes: &[u8]) {
+    crate::properties::GraphPropertyDraft::commit(app);
+
+    // Browser SBS downloads contain the same directory layout in a transport ZIP
+    let path = name.strip_suffix("_sbs.zip").map_or_else(|| name.to_string(), |stem| format!("{stem}.sbs"));
+    match pilotmaterial_engine::file_cmds::open_bytes(&mut app.session, bytes, Some(path)) {
+        Ok(()) => {
+            app.close_subgraph_after("file.open");
+            app.ui.frame_all = true;
+            app.toast(format!("{} {name}", tr("Opened")), false);
+            crate::windows::after_open(app);
+        }
+        Err(e) => app.toast(format!("{} {name}: {e}", tr("Couldn't open")), true),
+    }
+}
+
+/// A file dropped on the window: a package opens, an image becomes a Bitmap node (in the browser the bytes arrive on a later frame)
+pub fn dropped(app: &mut PilotMaterialApp, ctx: &egui::Context, file: &egui::DroppedFileHandle) {
+    let name = file.path().file_name().and_then(|n| n.to_str()).unwrap_or("dropped").to_string();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = ctx;
+        let lower = name.to_ascii_lowercase();
+        if (lower.ends_with(".sbs") || lower.ends_with(".mcraft")) && file.path().is_file() {
+            // Open from the path so an SBS package finds the bitmaps kept next to it
+            crate::windows::open_path(app, &file.path().display().to_string());
+            return;
+        }
+
+        match file.bytes() {
+            Ok(bytes) => load(app, &name, bytes, false),
+            Err(e) => app.toast(format!("{} {name}: {e}", tr("Couldn't open")), true),
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let pick = Pick::dropped(app, &name);
+        let (file, ctx) = (file.clone(), ctx.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            match file.bytes_async().await {
+                Ok(bytes) => INBOX.lock().unwrap_or_else(PoisonError::into_inner).push((name, bytes, pick)),
+                Err(e) => log::warn!("couldn't read dropped file {name}: {e}"),
+            }
+            ctx.request_repaint();
+        });
+    }
+}
+
+/// A zip of `(name, bytes)` files (export downloads several maps at once)
+pub fn zip_files(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let mut archive = craft_zip::Writer::new();
+    for (name, bytes) in files {
+        archive.add(name, bytes, craft_zip::Compression::Stored).map_err(|e| e.to_string())?;
+    }
+    archive.finish().map_err(|e| e.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use web::*;
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use std::sync::PoisonError;
+
+    use super::{INBOX, Pick, zip_files};
+    use crate::PilotMaterialApp;
+    use crate::i18n::tr;
+
+    fn pick(ctx: &egui::Context, filter: &'static str, exts: &'static [&'static str], kind: Pick) {
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Some(file) = rfd::AsyncFileDialog::new().add_filter(filter, exts).pick_file().await {
+                let bytes = file.read().await;
+                INBOX.lock().unwrap_or_else(PoisonError::into_inner).push((file.file_name(), bytes, kind));
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// File ▸ Open: a package, picked in the browser
+    pub fn open(ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut dialog = rfd::AsyncFileDialog::new();
+            for (label, extensions) in crate::windows::package_filters(true, false) {
+                dialog = dialog.add_filter(label, extensions);
+            }
+
+            // Browser SBS downloads wrap the XML and adjacent resources in a transport ZIP
+            dialog = dialog.add_filter("SBS Package Download (*.zip)", &["zip"]);
+            if let Some(file) = dialog.pick_file().await {
+                let bytes = file.read().await;
+                INBOX.lock().unwrap_or_else(PoisonError::into_inner).push((file.file_name(), bytes, Pick::Package));
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// 3D view ▸ Scene ▸ Load mesh
+    pub fn pick_mesh(app: &PilotMaterialApp, ctx: &egui::Context) {
+        pick(ctx, "Meshes", pilotmaterial_engine::formats::mesh::MESH_EXTENSIONS, Pick::mesh(app));
+    }
+
+    /// File ▸ Import bitmap
+    pub fn import_bitmap(app: &PilotMaterialApp, ctx: &egui::Context) {
+        pick_image(ctx, Pick::bitmap(app), false);
+    }
+
+    pub fn import_resource(ctx: &egui::Context, document: u64, vector: bool, folder: &str) {
+        pick_image(ctx, Pick::Resource { document, vector, folder: folder.into() }, vector);
+    }
+
+    fn pick_image(ctx: &egui::Context, kind: Pick, vector: bool) {
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut dialog = rfd::AsyncFileDialog::new();
+            for (label, extensions) in crate::windows::resource_filters(vector) {
+                dialog = dialog.add_filter(label, extensions);
+            }
+            if let Some(file) = dialog.pick_file().await {
+                let bytes = file.read().await;
+                INBOX.lock().unwrap_or_else(PoisonError::into_inner).push((file.file_name(), bytes, kind));
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// File ▸ Save: download either the native archive or SBS with its resources.
+    pub fn save(app: &mut PilotMaterialApp) {
+        super::PackageSave::save(app, download);
+    }
+
+    pub fn save_copy(app: &mut PilotMaterialApp) {
+        save_as(app, true);
+    }
+
+    pub fn save_as(app: &mut PilotMaterialApp, copy: bool) {
+        super::PackageSave::request(app, copy);
+    }
+
+    pub fn save_dialog(app: &mut PilotMaterialApp, ctx: &egui::Context) {
+        super::PackageSave::show(app, ctx, download);
+    }
+
+    pub(crate) fn save_then(app: &mut PilotMaterialApp, action: crate::unsaved::Guarded) {
+        super::PackageSave::save_then(app, action, download);
+    }
+
+    /// Export outputs: one file downloads as is, several as `<graph>_outputs.zip`
+    pub fn export(app: &mut PilotMaterialApp, params: &serde_json::Value) {
+        let result = pilotmaterial_engine::ExportRequest::from_params(&app.session, params)
+            .and_then(|request| {
+                let files = pilotmaterial_engine::file_cmds::export_outputs(&app.session, &request)?;
+                let graph = app.session.pkg.graph(request.graph)?.name.clone();
+                Ok((graph, files))
+            })
+            .map_err(|error| error.to_string())
+            .and_then(|(graph, files)| {
+                let files: Vec<(String, Vec<u8>)> = files.into_iter().map(|exported| (exported.file, exported.bytes)).collect();
+                match files.as_slice() {
+                    [(name, bytes)] => download(name, bytes).map(|()| name.clone()),
+                    _ => {
+                        let name = format!("{graph}_outputs.zip");
+                        download(&name, &zip_files(&files)?).map(|()| name)
+                    }
+                }
+            });
+
+        match result {
+            Ok(name) => app.toast(format!("{} {name}", tr("Downloaded")), false),
+            Err(error) => app.toast(format!("{}: {error}", tr("Couldn't export")), true),
+        }
+    }
+
+    /// Start a browser download of `bytes` named `name` (Blob + a temporary `<a download>`)
+    pub fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
+        use craft_platform::browser::{DownloadOptions, download_bytes};
+
+        // Allow the browser to acquire the Blob after the click
+        const DOWNLOAD_URL_LIFETIME_MS: i32 = 10_000;
+        let mime = if name.ends_with(".zip") { "application/zip" } else { "application/octet-stream" };
+        download_bytes(name, mime, bytes, DownloadOptions { revoke_after_ms: DOWNLOAD_URL_LIFETIME_MS }).map_err(|error| format!("{error:?}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(modified: bool) -> PilotMaterialApp {
+        let mut s = pilotmaterial_engine::sample_session();
+        s.modified = modified;
+        PilotMaterialApp::headless(s, crate::state::UiState::default())
+    }
+
+    #[test]
+    fn an_invalid_package_reports_an_error_without_discarding_unsaved_work() {
+        let mut app = app(true);
+        let before = app.session.pkg.name.clone();
+        load(&mut app, "other.sbs", b"not a package".to_vec(), false);
+        assert!(app.ui.windows.unsaved.is_none());
+        assert!(app.pending_load.is_none());
+        assert_eq!(app.session.pkg.name, before);
+        assert!(app.session.modified);
+        assert!(!app.toasts.is_empty());
+    }
+
+    #[test]
+    fn an_image_import_is_not_a_replacement_and_never_asks() {
+        let mut app = app(true);
+        load(&mut app, "x.png", b"junk".to_vec(), true);
+        assert!(app.ui.windows.unsaved.is_none());
+    }
+
+    #[test]
+    fn zip_round_trips() {
+        let files = vec![
+            ("z-normal.png".into(), vec![7u8; 4096]),
+            ("a-base.png".into(), b"one".to_vec()),
+            ("表面.mtlx".into(), b"<materialx/>".to_vec()),
+            ("textures/empty".into(), Vec::new()),
+        ];
+        let bytes = zip_files(&files).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), files.len());
+        for (index, (name, data)) in files.iter().enumerate() {
+            let mut member = zip.by_index(index).unwrap();
+            assert_eq!(member.name().unwrap(), name.as_str());
+            assert_eq!(member.compression(), zip::CompressionMethod::Stored);
+            let mut out = Vec::new();
+            std::io::Read::read_to_end(&mut member, &mut out).unwrap();
+            assert_eq!(&out, data);
+        }
+    }
+
+    #[test]
+    fn delayed_bitmap_picks_and_drops_do_not_follow_a_changed_graph() {
+        use pilotmaterial_engine::formats::{Depth, encode};
+        use pilotmaterial_engine::image::{Image, Kind};
+
+        let bytes = encode(&Image::filled(2, 2, Kind::Gray, [0.5; 4]), "png", Depth::U8, false).unwrap();
+        for dropped in [false, true] {
+            for change in ["package", "graph", "rename", "folder"] {
+                let mut app = app(false);
+                let pick = if dropped { Pick::dropped(&app, "picked.png") } else { Pick::bitmap(&app) };
+                match change {
+                    "package" => {
+                        app.run("file.newPackage", serde_json::json!({})).unwrap();
+                    }
+                    "graph" => {
+                        app.run("file.new", serde_json::json!({"template": "empty", "name": "Other"})).unwrap();
+                    }
+                    "rename" => app.session.graph_mut().unwrap().name = "Renamed".into(),
+                    "folder" => app.session.graph_mut().unwrap().folder = "Moved".into(),
+                    _ => panic!("unknown graph change: {change}"),
+                }
+                let before = app.session.pkg.clone();
+
+                apply_pick(&mut app, "picked.png", bytes.clone(), pick);
+
+                assert!(app.session.pkg == before, "{change}, dropped={dropped}");
+                assert!(app.toasts.iter().any(|toast| toast.error && toast.text.starts_with("Not applied")));
+            }
+        }
+    }
+
+    #[test]
+    fn delayed_mesh_picks_and_drops_do_not_follow_another_package() {
+        for dropped in [false, true] {
+            let mut app = app(false);
+            let pick = if dropped { Pick::dropped(&app, "picked.obj") } else { Pick::mesh(&app) };
+            app.run("file.newPackage", serde_json::json!({})).unwrap();
+
+            apply_pick(&mut app, "picked.obj", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".to_vec(), pick);
+
+            assert!(app.session.custom_mesh.is_none());
+            assert!(app.toasts.iter().any(|toast| toast.error && toast.text.starts_with("Not applied")));
+        }
+    }
+
+    #[test]
+    fn bitmap_and_mesh_picks_and_drops_apply_when_the_target_is_unchanged() {
+        use pilotmaterial_engine::formats::{Depth, encode};
+        use pilotmaterial_engine::image::{Image, Kind};
+
+        let bytes = encode(&Image::filled(2, 2, Kind::Gray, [0.5; 4]), "png", Depth::U8, false).unwrap();
+        for dropped in [false, true] {
+            let mut app = app(false);
+            let nodes = app.session.graph().unwrap().nodes.len();
+            let pick = if dropped { Pick::dropped(&app, "picked.png") } else { Pick::bitmap(&app) };
+
+            apply_pick(&mut app, "picked.png", bytes.clone(), pick);
+
+            assert_eq!(app.session.graph().unwrap().nodes.len(), nodes + 1);
+            assert!(app.session.modified);
+            assert!(!app.toasts.iter().any(|toast| toast.error));
+
+            let pick = if dropped { Pick::dropped(&app, "picked.obj") } else { Pick::mesh(&app) };
+            apply_pick(&mut app, "picked.obj", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".to_vec(), pick);
+
+            assert!(app.session.custom_mesh.is_some());
+            assert!(!app.toasts.iter().any(|toast| toast.error));
+        }
+    }
+
+    #[test]
+    fn delayed_resource_import_targets_its_original_package_without_a_node() {
+        let mut app = app(false);
+        let original = app.session.document_id;
+        app.run("file.newPackage", serde_json::json!({"name": "Other"})).unwrap();
+        let other = app.session.document_id;
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2"/></svg>"#;
+        import_resource_bytes(&mut app, original, "shape.svg", svg.to_vec(), "Resources");
+
+        assert_eq!(app.session.document_id, original);
+        assert_eq!(app.session.pkg.resources.len(), 1);
+        assert!(app.session.pkg.graphs.iter().all(|graph| graph.nodes.iter().all(|node| node.def != "svg")));
+
+        app.run("package.close", serde_json::json!({"discard": true})).unwrap();
+
+        assert_eq!(app.session.document_id, other);
+
+        import_resource_bytes(&mut app, original, "shape.svg", svg.to_vec(), "Resources");
+
+        assert!(app.session.pkg.resources.is_empty(), "a closed picker target must not import into a different package");
+    }
+}

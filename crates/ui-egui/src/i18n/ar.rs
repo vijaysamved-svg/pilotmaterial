@@ -146,8 +146,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("color space", "فضاء الألوان"),
     ("Common", "عام"),
     ("Community", "المجتمع"),
-    ("Community (Discord)", "المجتمع (Discord)"),
-    ("Community (Discord)...", "المجتمع (Discord)..."),
     ("Comparison", "مقارنة"),
     ("Compute graph", "حساب المخطط"),
     ("Compute nodes thumbnails", "حساب صور العقد المصغرة"),
@@ -340,7 +338,6 @@ pub const TABLE: &[(&str, &str)] = &[
     ("Interface scale", "حجم واجهة المستخدم"),
     ("Invert zoom in views", "عكس التكبير في العروض"),
     ("is already the shortcut of", "هو بالفعل اختصار"),
-    ("Join the community (Discord)...", "انضم إلى المجتمع (Discord)..."),
     ("Keep supported controls", "إبقاء عناصر التحكم المدعومة"),
     ("Keep the width and height the same", "إبقاء العرض والارتفاع متساويين"),
     (

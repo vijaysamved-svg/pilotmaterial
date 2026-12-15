@@ -155,11 +155,10 @@ fn about(app: &mut PilotMaterialApp, ctx: &egui::Context) {
             ui.label(tr("Node-based procedural materials, built in pure Rust."));
             ui.label(tr("An open-source Crafting App by the upstream authors and community."));
             ui.add_space(6.0);
-            ui.hyperlink_to("github.com/storytold/apps/pilotmaterial", "https://github.com/storytold/materialcraft");
-            ui.hyperlink_to("discord.gg/deskpilot", "https://github.com/storytold");
+            ui.hyperlink_to("github.com/vijaysamved-svg/pilotmaterial", "https://github.com/vijaysamved-svg/pilotmaterial");
             if nightly {
                 // Opens only after a click. No diagnostics, paths or documents are sent automatically.
-                ui.hyperlink_to(tr("Report a problem"), "https://github.com/storytold/materialcraft/issues/new");
+                ui.hyperlink_to(tr("Report a problem"), "https://github.com/vijaysamved-svg/pilotmaterial/issues/new");
             }
             ui.add_space(6.0);
             ui.label(RichText::new("MIT OR Apache-2.0").size(11.0).color(tk.text_dim));

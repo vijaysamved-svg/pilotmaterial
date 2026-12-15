@@ -11,7 +11,7 @@ GitHub Releases. The shared runbook with copy-paste `gh` commands is craftrules
 
 ### 1. One-time repository setup (org admin)
 
-Status on 2026-10-23: `storytold/pilotmaterial` has the `release` environment (deployable from
+Status on 2026-10-23: `vijaysamved-svg/pilotmaterial` has the `release` environment (deployable from
 `release` only) and the `release` ruleset (steps 1 and 2 below). Still to do before the first run:
 the secrets (step 3) and the runner group (step 4); the `release` branch is created by the first
 release push. An org admin runs craftrules `release/signing-setup.md` steps 1-2 for this repo:
@@ -20,7 +20,7 @@ release push. An org admin runs craftrules `release/signing-setup.md` steps 1-2 
 2. Add the **ruleset on `refs/heads/release`** (restrict creations, updates and deletions, block
    force pushes; bypass: the `release-managers` team and the Organization admin role).
 3. Set these **environment secrets** on `release` (`gh secret set <NAME> --env release -R
-   storytold/pilotmaterial`). Never as org- or repo-level Actions secrets: only the `release`
+   vijaysamved-svg/pilotmaterial`). Never as org- or repo-level Actions secrets: only the `release`
    environment keeps them away from other branches.
 
    | Secret | Read by |
@@ -88,9 +88,9 @@ environment, so no draft is made).
 ### 4. Wait for green and verify
 
 ```sh
-RID=$(gh run list -R storytold/pilotmaterial -w release.yml -L1 --json databaseId --jq '.[0].databaseId')
-gh run watch $RID -R storytold/pilotmaterial
-gh run view $RID -R storytold/pilotmaterial --log | grep -E "status: Accepted|staple and validate action worked|::warning"
+RID=$(gh run list -R vijaysamved-svg/pilotmaterial -w release.yml -L1 --json databaseId --jq '.[0].databaseId')
+gh run watch $RID -R vijaysamved-svg/pilotmaterial
+gh run view $RID -R vijaysamved-svg/pilotmaterial --log | grep -E "status: Accepted|staple and validate action worked|::warning"
 ```
 
 - Every job is green, and no `::warning::` names a missing secret (that platform shipped unsigned:
@@ -112,7 +112,7 @@ gh run view $RID -R storytold/pilotmaterial --log | grep -E "status: Accepted|st
 ### 5. Publish
 
 Review the generated notes, then publish the draft (`gh release edit v<version> -R
-storytold/pilotmaterial --draft=false --latest`, or `--prerelease` for an rc). A draft is updated in
+vijaysamved-svg/pilotmaterial --draft=false --latest`, or `--prerelease` for an rc). A draft is updated in
 place by a re-run; a published release is never overwritten, so bump the version before building
 again.
 

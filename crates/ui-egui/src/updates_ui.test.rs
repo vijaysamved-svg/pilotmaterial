@@ -75,7 +75,7 @@ pub(super) fn open_prompt(app: &mut PilotMaterialApp) {
 fn the_update_app_names_this_repository() {
     assert_eq!(crate::UPDATE_APP.id, "pilotmaterial");
     assert_eq!(crate::UPDATE_APP.name, "PilotMaterial");
-    assert_eq!(crate::UPDATE_APP.repo, "storytold/pilotmaterial");
+    assert_eq!(crate::UPDATE_APP.repo, "vijaysamved-svg/pilotmaterial");
     // the bundle id is built by the borrowed update library and only used for updates, which are off
     assert!(crate::UPDATE_APP.bundle_id().ends_with(".pilotmaterial"));
     assert!(crate::UPDATE_APP.icon_png.is_some());

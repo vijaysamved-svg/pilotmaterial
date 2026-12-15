@@ -67,7 +67,7 @@ mod window_controls;
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.deskpilot.pilotmaterial.png")),
     accent: Some([0x17, 0x8a, 0x9c]),
-    ..craft_update::app::App::new("pilotmaterial", "PilotMaterial", "Procedural material design", "storytold/pilotmaterial")
+    ..craft_update::app::App::new("pilotmaterial", "PilotMaterial", "Procedural material design", "vijaysamved-svg/pilotmaterial")
 };
 
 pub use control::ControlRequest;

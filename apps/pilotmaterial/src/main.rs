@@ -13,6 +13,8 @@
 mod build_channel;
 mod build_flavor;
 mod control_server;
+#[cfg(any(target_os = "windows", test))]
+mod graphics;
 mod launch_profile;
 mod nightly_session;
 mod process_identity;
@@ -261,7 +263,12 @@ fn main() {
     // run that only redirects PILOTMATERIAL_DATA_DIR keeps its storage and its update prompt.
     let throwaway_prefs = std::env::var_os("PILOTMATERIAL_NO_PREFS").is_some();
     let startup_update_check = !nightly && checks_for_updates_at_start(control, throwaway_prefs);
-    let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, persistence_path, ..Default::default() };
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+    let mut options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, persistence_path, ..Default::default() };
+    // Before eframe creates the wgpu instance: default Windows to DirectX 12 with FXC, so no
+    // Vulkan or GL driver is loaded (see graphics.rs). WGPU_BACKEND / WGPU_DX12_COMPILER win.
+    #[cfg(target_os = "windows")]
+    graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12Compiler::from_env());
 
     // After the primary claim, before entering the window loop. No document names, paths or
     // diagnostic payload is collected.

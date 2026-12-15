@@ -3,6 +3,10 @@
 <h1 align="center">PilotMaterial</h1>
 <p align="center"><b>Procedural material graphs: nodes, previews and texture export.</b><br>Part of <b>DeskPilot Studio</b>, the one dashboard for every creative and office tool.</p>
 
+<p align="center"><img src="docs/deskpilot/screenshot.png" alt="PilotMaterial running on Windows" width="900"></p>
+
+*PilotMaterial built from this repository and running on Windows (our own screenshot).*
+
 ## What it is
 
 PilotMaterial is one of the engines of **DeskPilot Studio**. In the Studio it backs the **3D (materials)** editor: the Studio's

@@ -494,7 +494,6 @@ pub const DICE_THREE: &str = "\u{E1F6}";
 pub const DICE_TWO: &str = "\u{E1F8}";
 pub const DISC: &str = "\u{E564}";
 pub const DISCO_BALL: &str = "\u{ED98}";
-pub const DISCORD_LOGO: &str = "\u{E61A}";
 pub const DIVIDE: &str = "\u{E1FA}";
 pub const DNA: &str = "\u{E924}";
 pub const DOG: &str = "\u{E74A}";
@@ -2026,7 +2025,6 @@ pub const ICONS: &[(&str, &str)] = &[
     ("DICE_TWO", DICE_TWO),
     ("DISC", DISC),
     ("DISCO_BALL", DISCO_BALL),
-    ("DISCORD_LOGO", DISCORD_LOGO),
     ("DIVIDE", DIVIDE),
     ("DNA", DNA),
     ("DOG", DOG),
